@@ -13,7 +13,7 @@
 :root{color-scheme:light;--ink:#141414;--sub:#666;--hair:#e3e3e3;--red:#c9331f}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-body{margin:0;background:#fff;color:var(--ink);font:400 16px/1.45 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding-bottom:calc(200px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#fff;color:var(--ink);font:400 16px/1.45 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding-bottom:calc(224px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 .w{max-width:560px;margin:0 auto;padding:0 14px}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation;background:#fff;border:1.5px solid var(--hair);border-radius:14px;min-height:48px;padding:6px 12px}
@@ -55,6 +55,7 @@ input,select{width:100%;min-height:48px;border:1.5px solid var(--hair);border-ra
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .seg button{min-height:42px}
 .pay{display:flex;align-items:center;gap:12px}
+.change{margin:0 0 6px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
 .pay div{flex:none}
 .pay div small{display:block;color:var(--sub);font-size:13px}
 .pay div b{font-size:36px;line-height:1.1;font-variant-numeric:tabular-nums}
@@ -109,6 +110,7 @@ textarea{width:100%;height:110px;font-size:13px;border:1.5px solid var(--hair);b
 
 <div class="bar"><div class="w">
   <div class="seg" id="paySeg"><button data-pay="現金">現金</button><button data-pay="轉帳">轉帳</button></div>
+  <p class="change" id="change" hidden></p>
   <div class="pay"><div><small id="dueLabel">應收</small><b id="due">$0</b></div><button class="go" id="go">結帳</button></div>
 </div></div>
 
@@ -136,6 +138,8 @@ textarea{width:100%;height:110px;font-size:13px;border:1.5px solid var(--hair);b
     <div><label for="fee">攤位費</label><input id="fee" inputmode="numeric" placeholder="0"></div>
     <div><label for="otherName">其他支出項目</label><input id="otherName" placeholder="例如 薪資"></div>
     <div><label for="otherAmt">其他支出金額</label><input id="otherAmt" inputmode="numeric" placeholder="0"></div>
+    <div><label for="place">地點（可不填）</label><input id="place" list="places" autocomplete="off" placeholder="例如 某某市集"><datalist id="places"></datalist></div>
+    <div><label for="counted">實際數到的現金</label><input id="counted" inputmode="numeric" placeholder="可不填"></div>
   </div>
   <div id="summary" style="margin-top:12px"></div>
   <button class="main wide" id="copy">複製給主控板</button>
@@ -173,7 +177,9 @@ const colorOf=n=>(CATS.find(c=>c.name===n)||CATS[2]).c;
 /* 沿用舊版記帳本的鍵名 */
 let tx=load('stall-transactions',[]), orderCount=Number(load('stall-orderCount',0))||0;
 let settings=Object.assign({scriptUrl:'',sheetName:'sheet1'},load('stall-settings',{}));
-let session=load('stall-session',null)||{id:'',float:'',fee:'',otherName:'',otherAmt:'',exported:false};
+const FIELDS=['float','fee','otherName','otherAmt','place','counted'];
+const newSession=()=>({id:'',float:'',fee:'',otherName:'',otherAmt:'',place:'',counted:'',exported:false});
+let session=Object.assign(newSession(),load('stall-session',null));
 let draft=load('stall-cart',null)||{cart:[],cat:'戒指',price:0,qty:1,discount:'none',custom:0,gift:'無',note:'',pay:'現金'};
 let undoState=null, toastTimer=null, armed='', open=new Set(), editing=null;
 
@@ -208,7 +214,7 @@ function discountOf(list){
 function checkout(){
   if(draft.cart.length&&pending()){toast('還有一個金額沒加入清單，請按「加入清單」或再點一次取消');return}
   const list=lines();if(!list.length){toast('請先選單價');return}
-  const before=JSON.stringify({tx,orderCount,draft,session});
+  const before=JSON.stringify(draft);
   const d=discountOf(list), ts=new Date().toISOString(), id=orderCount+1;
   let rest=d.off;
   const made=list.map((item,i)=>{
@@ -224,7 +230,7 @@ function checkout(){
   tx=[...made.reverse(),...tx];orderCount=id;
   const paid=made.reduce((s,t)=>s+t.amount,0), pay=draft.pay;
   draft={cart:[],cat:draft.cat,price:0,qty:1,discount:'none',custom:0,gift:'無',note:'',pay:'現金'};
-  undoState=before;save();render();
+  undoState={id,draft:before};save();render();
   toast('第 '+id+' 單　'+pay+' '+money(paid),true);
 }
 
@@ -254,6 +260,9 @@ function render(){
   $('dueLabel').textContent=d.off?'應收（已折 '+d.off+'）':'應收';
   $('go').textContent=draft.cart.length?'結帳 '+d.n+' 件':'直接結帳';
   $('go').disabled=!d.n;
+  const bills=draft.pay==='現金'&&d.due>0?[100,500,1000].filter(b=>b>d.due&&(b>100||d.due<100)):[];
+  $('change').hidden=!bills.length;
+  $('change').textContent=bills.map(b=>'收 '+b+' 找 '+(b-d.due)).join('・');
   $('total').textContent=money(tx.reduce((s,t)=>s+t.amount,0));
   $('count').textContent=orders().length+' 單';
   $('orders').innerHTML=orders().map(([k,l])=>{
@@ -285,7 +294,8 @@ function payload(){
   });
   const first=new Date(tx.length?tx[tx.length-1].timestamp:Date.now());
   const date=first.getFullYear()+'-'+String(first.getMonth()+1).padStart(2,'0')+'-'+String(first.getDate()).padStart(2,'0');
-  return {app:'lchaim-pos',v:1,session:session.id,date,float:num(session.float),fee:num(session.fee),
+  const counted=String(session.counted).replace(/[,$\s]/g,'');
+  return {app:'lchaim-pos',v:1,session:session.id,date,place:session.place.trim(),...(/^\d+$/.test(counted)?{counted:+counted}:{}),float:num(session.float),fee:num(session.fee),
     other:num(session.otherAmt)?{name:session.otherName.trim()||'其他支出',amount:num(session.otherAmt)}:null,
     revenue:cash+transfer,cash,transfer,orders:orders().length,items,gifts,
     lines:[...tx].reverse().map(t=>({t:t.timestamp,o:t.orderId||0,c:t.category,q:t.quantity,a:t.amount,p:t.pay||'現金',g:t.gift==='none'?'':t.gift,n:t.customNote||'',d:t.discountNote||''}))};
@@ -296,17 +306,19 @@ function renderSummary(){
   $('summary').innerHTML=row('營業額（'+p.orders+' 單）',money(p.revenue))+row('其中轉帳',money(p.transfer))+
     CATS.map(c=>p.items[c.name]?row(c.name,p.items[c.name]+' 件'):'').join('')+
     Object.entries(p.gifts).map(g=>row('贈'+g[0],g[1]+' 個')).join('')+
-    row('錢包裡應有現金',money(expect));
+    row('錢包裡應有現金',money(expect))+
+    (p.counted===undefined?'':row('實際數到 '+money(p.counted),p.counted===expect?'相符':(p.counted>expect?'多 ':'少 ')+money(Math.abs(p.counted-expect))));
   ['copy','upload','csv','end'].forEach(i=>$(i).disabled=!tx.length);
   $('again').hidden=!load('stall-lastExport','')||!!tx.length;
 }
 $('openClose').onclick=()=>{
-  for(const k of ['float','fee','otherName','otherAmt'])$(k).value=session[k]||'';
+  for(const k of FIELDS)$(k).value=session[k]||'';
+  $('places').innerHTML=load('stall-places',[]).map(p=>'<option value="'+esc(p)+'">').join('');
   $('url').value=settings.scriptUrl;$('sheet').value=settings.sheetName;
   $('cMsg').textContent='';$('payload').hidden=true;armed='';$('end').textContent='結束本場並清空';
   renderSummary();$('dClose').showModal();
 };
-for(const k of ['float','fee','otherName','otherAmt'])$(k).oninput=()=>{session[k]=$(k).value;session.exported=false;save();renderSummary()};
+for(const k of FIELDS)$(k).oninput=()=>{session[k]=$(k).value;session.exported=false;save();renderSummary()};
 $('url').oninput=()=>{settings.scriptUrl=$('url').value.trim();save()};
 $('sheet').oninput=()=>{settings.sheetName=$('sheet').value.trim();save()};
 async function copyText(text){
@@ -314,7 +326,8 @@ async function copyText(text){
   try{await navigator.clipboard.writeText(text);$('cMsg').textContent='已複製。到主控板的「收支」按「匯入收攤紀錄」貼上。';return true}
   catch(e){$('payload').hidden=false;$('payload').select();$('cMsg').textContent='沒辦法自動複製，請長按下面的文字全選後複製。';return false}
 }
-$('copy').onclick=async()=>{const text=JSON.stringify(payload());try{localStorage.setItem('stall-lastExport',JSON.stringify(text))}catch(e){}await copyText(text);session.exported=true;save()};
+$('copy').onclick=async()=>{const text=JSON.stringify(payload());try{localStorage.setItem('stall-lastExport',JSON.stringify(text))}catch(e){}await copyText(text);session.exported=true;save();rememberPlace()};
+function rememberPlace(){const p=session.place.trim();if(p)try{localStorage.setItem('stall-places',JSON.stringify([p,...load('stall-places',[]).filter(x=>x!==p)].slice(0,20)))}catch(e){}}
 $('again').onclick=()=>copyText(load('stall-lastExport',''));
 $('upload').onclick=async()=>{
   if(!settings.scriptUrl){$('cMsg').textContent='請先在下面的「試算表上傳設定」填網址。';return}
@@ -340,7 +353,8 @@ $('csv').onclick=()=>{
 $('end').onclick=()=>{
   if(armed!=='end'){armed='end';$('end').textContent=session.exported?'再按一次確定清空':'還沒複製給主控板！再按一次仍要清空';return}
   try{localStorage.setItem('stall-lastExport',JSON.stringify(JSON.stringify(payload())))}catch(e){}
-  tx=[];orderCount=0;session={id:'',float:'',fee:'',otherName:'',otherAmt:'',exported:false};
+  rememberPlace();undoState=null;
+  tx=[];orderCount=0;session=newSession();
   draft={cart:[],cat:'戒指',price:0,qty:1,discount:'none',custom:0,gift:'無',note:'',pay:'現金'};
   armed='';open.clear();save();render();$('dClose').close();toast('本場已清空');
 };
@@ -363,7 +377,11 @@ $('plus').onclick=()=>{draft.qty=Math.min(99,draft.qty+1);save();render()};
 $('note').oninput=()=>{draft.note=$('note').value;save();render()};
 $('undo').onclick=()=>{
   if(!undoState)return;
-  ({tx,orderCount,draft,session}=JSON.parse(undoState));undoState=null;$('toast').hidden=true;save();render();
+  /* 只撤回剛才那一單，之後做的其他修改留著 */
+  const {id,draft:old}=undoState;
+  tx=tx.filter(t=>t.orderId!==id);if(orderCount===id)orderCount--;
+  if(!draft.cart.length&&!draft.price)draft=JSON.parse(old);
+  session.exported=false;undoState=null;$('toast').hidden=true;save();render();
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-cat],[data-price],[data-remove],[data-discount],[data-gift],[data-pay],[data-open],[data-edit],[data-del]');
@@ -396,6 +414,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.open)e.target.click()});
 addEventListener('online',render);addEventListener('offline',render);
 render();
+/* 請手機不要在空間不足時自動清掉紀錄；不支援就略過 */
+navigator.storage?.persist?.().catch(()=>{});
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>

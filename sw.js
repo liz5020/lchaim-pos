@@ -1,5 +1,5 @@
 // 改版時把版本號加一
-const CACHE = 'lchaim-pos-v3';
+const CACHE = 'lchaim-pos-v4';
 const FILES = ['./', 'index.html', 'pos.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
