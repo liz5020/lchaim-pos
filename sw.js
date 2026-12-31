@@ -1,9 +1,9 @@
 // 改版時把版本號加一
-const CACHE = 'lchaim-pos-v2';
+const CACHE = 'lchaim-pos-v3';
 const FILES = ['./', 'index.html', 'pos.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then(async cache => {
     const hit = await cache.match(req, { ignoreSearch: true });
-    const fresh = fetch(req).then(res => { if (res.ok) cache.put(req, res.clone()); return res; });
+    const fresh = fetch(req.url, { cache: 'no-cache' }).then(res => { if (res.ok) cache.put(req, res.clone()); return res; });
     if (hit) { e.waitUntil(fresh.catch(() => {})); return hit; }
     return fresh.catch(() => cache.match('index.html'));
   }));
