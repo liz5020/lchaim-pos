@@ -1,6 +1,6 @@
 // 改版時把版本號加一
-const CACHE = 'lchaim-pos-v1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'lchaim-pos-v2';
+const FILES = ['./', 'index.html', 'pos.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
